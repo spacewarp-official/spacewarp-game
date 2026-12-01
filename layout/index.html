@@ -334,6 +334,7 @@
         <div class="row2"><span class="lb">가로</span><span><span class="stepper"><button type="button" data-d="-10" data-t="rW" aria-label="가로 줄이기">−</button><input type="number" id="rW" inputmode="numeric" min="100" max="3000"><button type="button" data-d="10" data-t="rW" aria-label="가로 늘리기">+</button></span><span class="unit">cm</span></span></div>
         <div class="row2"><span class="lb">세로</span><span><span class="stepper"><button type="button" data-d="-10" data-t="rD" aria-label="세로 줄이기">−</button><input type="number" id="rD" inputmode="numeric" min="100" max="3000"><button type="button" data-d="10" data-t="rD" aria-label="세로 늘리기">+</button></span><span class="unit">cm</span></span></div>
         <div class="row2"><span class="lb">천장 높이</span><span><span class="stepper"><button type="button" data-d="-10" data-t="rH" aria-label="천장 높이 줄이기">−</button><input type="number" id="rH" inputmode="numeric" min="180" max="500" placeholder="모름"><button type="button" data-d="10" data-t="rH" aria-label="천장 높이 늘리기">+</button></span><span class="unit">cm</span></span></div>
+        <p class="note" id="rHNote">천장 높이를 모르면 비워 두세요. 일반 아파트는 보통 230~240cm예요. 집마다 달라서 아는 값이 있으면 넣어 주세요.</p>
         <div class="chips">
           <button class="chip" data-pw="250" data-pd="400">원룸 250×400</button>
           <button class="chip" data-pw="300" data-pd="350">방 300×350</button>
@@ -363,6 +364,14 @@
         <button class="btn block" id="apUpload" data-ic="photo" style="margin-top:10px">평면도 이미지 올리기</button>
         <div id="apOpts" hidden>
           <p class="note" id="apState" style="margin-top:10px"></p>
+          <div id="apFix" hidden style="margin-top:12px">
+            <div class="h" style="margin:0 0 6px;font-size:13px">실제 크기와 다르면 고쳐 주세요</div>
+            <div class="row2"><span class="lb">집 가로</span><span><input class="field" type="number" id="fxW" inputmode="numeric" min="100" max="3000" aria-label="집 전체 가로" style="width:110px"><span class="unit">cm</span></span></div>
+            <div class="row2"><span class="lb">집 세로</span><span><input class="field" type="number" id="fxD" inputmode="numeric" min="100" max="3000" aria-label="집 전체 세로" style="width:110px"><span class="unit">cm</span></span></div>
+            <p class="note">이 크기는 전용면적으로 어림한 값이에요. 줄자로 잰 집 전체의 가로와 세로를 넣으면 평면이 그 크기로 바뀌고, 원하면 다른 사람도 고친 크기를 쓰게 올려요 (숫자와 윤곽 모양만 올라가요).</p>
+            <button class="btn block" id="fxGo" style="margin-top:8px">크기 고치기</button>
+            <p class="note" id="fxNote"></p>
+          </div>
           <div id="apImgOnly">
             <div class="row2" style="margin-top:6px"><span class="lb">평면도 사진 보이기</span><input type="checkbox" class="switch" id="apShow" aria-label="평면도 사진 보이기"></div>
             <button class="btn block" id="apTrace" style="margin-top:8px">윤곽선 따기 (문, 창 표시)</button>
@@ -539,6 +548,7 @@
   var iconImgs = {}, NAME_ICON = {};
   var planImg = null, planData = '', planShow = true, planCal = { stage: 'idle', pts: [], fresh: false };
   var planGeo = null;   // where the picture sits relative to the room origin, in cm: {x, y, w, d}
+  var usedRow = null;   // shared plan the user picked: { r: row, base: original vec, cur: vec on screen }
   var planVec = null;   // our own traced drawing: { pts: [[x, y] ...], ops: [{ t: 'd'|'w', a: [x, y], b: [x, y] }] } in cm
   var planRect = { x: 0, y: 0, w: 1, h: 1, k: 1 };
 
@@ -1563,7 +1573,7 @@
   });
 
   /* ================= room pane ================= */
-  function syncRoomInputs() { $('rW').value = state.room.w; $('rD').value = state.room.d; $('rH').value = state.room.h || ''; }
+  function syncRoomInputs() { $('rW').value = state.room.w; $('rD').value = state.room.d; $('rH').value = state.room.h || ''; $('rHNote').hidden = !!state.room.h; }
   function onRoomChange() {
     state.room.w = num($('rW').value, 100, 3000, state.room.w);
     state.room.d = num($('rD').value, 100, 3000, state.room.d);
@@ -1860,6 +1870,7 @@
     $('apShow').checked = planShow;
     $('apImgOnly').hidden = !planImg;
     $('apShare').hidden = !(planImg && planVec);
+    $('apFix').hidden = !(usedRow && planVec && planVec === usedRow.cur);
     $('apState').textContent = planVec
       ? (planImg ? '윤곽선을 따 두었어요. 평면도 사진은 아래에 흐리게 깔려 있어요.' : '윤곽선 평면도가 깔려 있어요.')
       : (planImg ? (planShow ? '평면도가 방 크기에 맞춰 깔려 있어요. "윤곽선 따기"를 하면 다른 사람과 공유할 수 있어요.' : '평면도를 숨겼어요.') : '');
@@ -2273,9 +2284,37 @@
     if (state.items.length && !confirm('방 모양이 바뀌어요. 이미 놓은 가구는 그대로 남아요. 계속할까요?')) return;
     planImg = null; planData = ''; planGeo = null; planVec = vec; planShow = true; planCal = { stage: 'idle', pts: [], fresh: false };
     var bx = vecBox(vec); state.room.w = bx.w; state.room.d = bx.d; state.room.h = (r.h_cm >= 180 && r.h_cm <= 500) ? Math.round(r.h_cm) : 0;
+    usedRow = { r: r, base: vec, cur: vec }; $('fxW').value = bx.w; $('fxD').value = bx.d; $('fxNote').textContent = '';
     resetZoomQuiet(); commit(); syncRoomInputs(); persistPlan(); updatePlanUi(); render();
     toast(r.complex + ' 평면도를 깔았어요'); closeSheet();
   }
+  function scaleVec(vec, fx, fy) {
+    function q(p) { return [Math.round(p[0] * fx), Math.round(p[1] * fy)]; }
+    return { pts: vec.pts.map(q), ops: (vec.ops || []).map(function (o) { return { t: o.t, a: q(o.a), b: q(o.b) }; }) };
+  }
+  var lastFixAt = 0;
+  function fixPlanSize() {
+    var note = $('fxNote');
+    if (!usedRow || planVec !== usedRow.cur) { note.textContent = '먼저 공유 평면도를 골라 주세요.'; return; }
+    var bb = vecBox(usedRow.base), w = parseFloat($('fxW').value), d = parseFloat($('fxD').value);
+    if (!(w >= 100 && w <= 3000 && d >= 100 && d <= 3000)) { note.textContent = '가로와 세로를 100~3000cm 사이로 넣어 주세요.'; return; }
+    var fx = w / bb.w, fy = d / bb.d;
+    if (fx < 0.6 || fx > 1.6 || fy < 0.6 || fy > 1.6) { note.textContent = '원래 크기와 너무 달라요. 숫자를 다시 확인해 주세요.'; return; }
+    var v = cleanVec(scaleVec(usedRow.base, fx, fy));
+    if (!v) { note.textContent = '이 크기로는 고칠 수 없어요.'; return; }
+    var bx = vecBox(v); planVec = v; usedRow.cur = v; state.room.w = bx.w; state.room.d = bx.d;
+    commit(); syncRoomInputs(); persistPlan(); updatePlanUi(); render();
+    if (Math.abs(fx - 1) < 0.02 && Math.abs(fy - 1) < 0.02) { note.textContent = '원래 크기와 거의 같아서 따로 올리지 않았어요.'; return; }
+    if (!confirm('고친 크기를 다른 사람도 쓰게 올릴까요? 숫자와 윤곽 모양만 올라가요.')) { note.textContent = '내 화면에만 적용했어요.'; return; }
+    if (Date.now() - lastFixAt < 20000) { note.textContent = '내 화면에 적용했어요. 잠시 뒤에 다시 올려 주세요.'; return; }
+    lastFixAt = Date.now(); $('fxGo').disabled = true; note.textContent = '올리는 중이에요…';
+    var r = usedRow.r, id = newId();
+    fetch(SB.url + '/rest/v1/floorplans', { method: 'POST', headers: sbHeaders({ 'Content-Type': 'application/json', Prefer: 'return=minimal' }),
+      body: JSON.stringify({ id: id, complex: r.complex, addr: r.addr || null, type_label: '(사용자 보정)', img_path: id + '.jpg', w_cm: bx.w, d_cm: bx.d, h_cm: state.room.h || null, outline: v.pts, openings: v.ops }) })
+      .then(function (x) { if (!x.ok) throw new Error('row ' + x.status); note.textContent = '고맙습니다. 고친 크기를 올렸어요.'; $('fxGo').disabled = false; })
+      .catch(function () { note.textContent = '내 화면에는 적용했지만 올리지는 못했어요.'; $('fxGo').disabled = false; });
+  }
+  $('fxGo').addEventListener('click', fixPlanSize);
   function reportPlanRow(r) {
     if (!confirm('이 평면도를 신고할까요? (저작권, 잘못된 도면, 부적절한 이미지)')) return;
     fetch(SB.url + '/rest/v1/rpc/report_floorplan', { method: 'POST', headers: sbHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ p_id: r.id }) })

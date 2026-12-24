@@ -2518,7 +2518,29 @@
     }).then(function (rows) {
       if (!rows.length) renderResults([], '아직 올라온 평면도가 없어요. 평면도 이미지가 있으면 아래에서 올려 주세요. 없으면 전용면적으로 어림하거나 위 방 크기에 줄자로 잰 값을 넣어도 돼요.');
       else renderResults(rows, '');
-    }).catch(function () { clearTimeout(tm); renderResults([], '공유 평면도를 불러오지 못했어요. 잠시 뒤 다시 해 보세요.'); });
+    }).catch(function () {
+      clearTimeout(tm);
+      // the shared server is down or slow: search the copy saved on the site instead
+      loadSnapshot().then(function (all) {
+        var rows = snapshotSearch(all, kw);
+        if (rows.length) renderResults(rows, '공유 서버에 연결이 안 돼서, 사이트에 저장해 둔 목록에서 찾았어요.');
+        else renderResults([], '공유 평면도를 불러오지 못했어요. 잠시 뒤 다시 해 보세요.');
+      });
+    });
+  }
+  var snapCache = null;
+  function loadSnapshot() {
+    if (snapCache) return Promise.resolve(snapCache);
+    return fetch('plans_snapshot.json', { cache: 'force-cache' }).then(function (r) { if (!r.ok) throw 0; return r.json(); })
+      .then(function (d) { snapCache = Array.isArray(d) ? d : []; return snapCache; })
+      .catch(function () { return []; });
+  }
+  function snapshotSearch(all, kw) {
+    var k = String(kw || '').toLowerCase();
+    if (!k) return [];
+    return (all || []).filter(function (r) {
+      return r && Array.isArray(r.outline) && (String(r.complex || '').toLowerCase().indexOf(k) >= 0 || String(r.addr || '').toLowerCase().indexOf(k) >= 0);
+    }).slice(0, 40);
   }
   function usePlanRow(r) {
     var vec = cleanVec({ pts: r.outline, ops: r.openings });

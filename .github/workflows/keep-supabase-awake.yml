@@ -1,10 +1,11 @@
 name: keep-supabase-awake
 
-# Supabase 무료 프로젝트가 활동 없음으로 일시 정지되지 않도록 이틀에 한 번 조회합니다.
+# Supabase 무료 프로젝트가 활동 없음으로 일시 정지되지 않도록 하루 두 번 조회합니다.
+# (2026-12-19 이틀에 한 번 조회로는 멈춤을 막지 못했음)
 # 실패하면 (정지됐거나 설정이 깨진 경우) 이 작업이 실패로 표시됩니다.
 on:
   schedule:
-    - cron: '17 3 */2 * *'
+    - cron: '17 3,15 * * *'
   workflow_dispatch:
 
 jobs:
@@ -13,4 +14,4 @@ jobs:
     steps:
       - name: Query shared floor plans table
         run: |
-          curl -fsS -m 30 "https://pvjrbhsgffadiklpiknk.supabase.co/rest/v1/floorplans?select=id&limit=1" -H "apikey: sb_publishable_d4NBdGqpxrg__1SXiRA-YA_TDutoT7B"
+          curl -fsS -m 30 "https://pvjrbhsgffadiklpiknk.supabase.co/rest/v1/floorplans?select=id,complex&limit=20" -H "apikey: sb_publishable_d4NBdGqpxrg__1SXiRA-YA_TDutoT7B"

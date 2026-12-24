@@ -14,6 +14,3 @@ jobs:
       - name: Query shared floor plans table
         run: |
           curl -fsS -m 30 "https://pvjrbhsgffadiklpiknk.supabase.co/rest/v1/floorplans?select=id&limit=1" -H "apikey: sb_publishable_d4NBdGqpxrg__1SXiRA-YA_TDutoT7B"
-      - name: Query ranking project root
-        run: |
-          curl -fsS -m 30 -o /dev/null "https://pvjrbhsgffadiklpiknk.supabase.co/rest/v1/" -H "apikey: sb_publishable_d4NBdGqpxrg__1SXiRA-YA_TDutoT7B"

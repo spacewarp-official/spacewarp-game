@@ -266,6 +266,10 @@
     <div id="planCard" class="tcard glass" hidden>
       <p id="pcText"></p>
       <div class="row2" id="pcLen" hidden><span class="lb" style="font-size:15px">실제 길이</span><span><span class="stepper"><button type="button" data-d="-10" data-t="pcCm" aria-label="줄이기">−</button><input type="number" id="pcCm" inputmode="numeric" min="10" max="3000" value="300"><button type="button" data-d="10" data-t="pcCm" aria-label="늘리기">+</button></span><span class="unit">cm</span></span></div>
+      <div id="pcAreaRow" hidden>
+        <div class="row2"><span class="lb" style="font-size:15px">또는 전용면적</span><span><input type="number" id="pcArea" class="field" inputmode="decimal" min="10" max="300" step="0.1" placeholder="예: 59" style="width:96px"><span class="unit">㎡</span></span></div>
+        <div class="acts"><button class="btn sm" id="pcAreaGo">면적으로 크기 맞추기</button></div>
+      </div>
       <div class="acts" id="pcKinds" hidden><button class="btn sm primary" id="pcDoor">문</button><button class="btn sm" id="pcWin">창</button></div>
       <div class="acts"><button class="btn sm primary" id="pcApply" hidden>적용</button><button class="btn sm primary" id="pcNext" hidden>다음</button><button class="btn sm" id="pcAuto" hidden>자동으로 찾기</button><button class="btn sm" id="pcClear" hidden>처음부터</button><button class="btn sm" id="pcUndo" hidden>한 점 취소</button><button class="btn sm" id="pcCancel">취소</button></div>
     </div>
@@ -1611,8 +1615,10 @@
   Array.prototype.forEach.call(document.querySelectorAll('.chip[data-pw]'), function (c) {
     c.addEventListener('click', function () { $('rW').value = c.getAttribute('data-pw'); $('rD').value = c.getAttribute('data-pd'); onRoomChange(); });
   });
+  var lastArea = 0;
   function applyArea(a) {
     if (!(a >= 10 && a <= 300)) { toast('전용면적을 10~300㎡ 사이로 넣어 주세요'); return; }
+    lastArea = a;
     var w = Math.sqrt(a * 1.4) * 100, d = a * 10000 / w;
     $('rW').value = Math.round(w / 10) * 10; $('rD').value = Math.round(d / 10) * 10; onRoomChange();
     $('areaNote').textContent = '전용 ' + a + '㎡를 가로 ' + $('rW').value + ' x 세로 ' + $('rD').value + 'cm 직사각형으로 어림했어요. 실제 평면과 달라요. 정확하게 하려면 평면도를 올려주세요.';
@@ -2019,6 +2025,8 @@
         ? (planCal.autoClosed ? '자동으로 찾은 윤곽선이에요 (' + tn + '개 모서리). 맞으면 "다음", 아니면 "처음부터"로 직접 눌러 주세요.' : '방 윤곽선을 따요. 방의 모서리를 순서대로 눌러 주세요 (' + tn + '개). 처음 점을 다시 누르면 닫혀요.')
         : '문과 창을 표시해요 (건너뛰어도 돼요). 문이나 창의 양 끝 두 곳을 눌러요. 표시한 것: ' + on + '개';
       $('pcLen').hidden = st !== 'enter'; $('pcApply').hidden = st !== 'enter';
+      $('pcAreaRow').hidden = !(st === 'pick' && !planCal.pts.length);
+      if (st === 'pick' && lastArea && !$('pcArea').value) $('pcArea').value = lastArea;
       $('pcUndo').hidden = !(st === 'trace' || st === 'ops');
       $('pcAuto').hidden = st !== 'trace'; $('pcClear').hidden = st !== 'trace';
       $('pcNext').hidden = !(st === 'trace' || st === 'ops');
@@ -2217,6 +2225,32 @@
     if (Math.abs(area) / 2 < N * 0.06) return null;
     return { poly: out, area: best };
   }
+  // brochure pages often have a printed frame around the whole picture; it is not the home, so paint those border lines white
+  function clearFrameLines(lum, W, H, pad) {
+    // a frame is a thin line, or a coloured band that starts right at the picture edge, on all four sides; thick walls of a cropped plan are kept
+    pad = pad || 0;
+    function dark(idx, len, step) { var n = 0; for (var k = 0; k < len; k++) if (lum[idx + k * step] < 170) n++; return n > len * 0.6; }
+    function band(count, len, isDark, margin) {
+      // thin runs of dark lines inside the outer margin, from both ends
+      var out = [], thin = Math.max(2, Math.round(count * 0.008)), a, b;
+      [[0, 1], [count - 1, -1]].forEach(function (e) {
+        for (a = e[0]; Math.abs(a - e[0]) < margin; a += e[1]) {
+          if (!isDark(a)) continue;
+          for (b = a; b >= 0 && b < count && isDark(b); b += e[1]);
+          if (Math.abs(b - a) <= thin || Math.abs(a - e[0]) <= pad + 1) out.push([Math.min(a, b - e[1]), Math.max(a, b - e[1]), e[1]]);
+          break;
+        }
+      });
+      return out;
+    }
+    var rows = band(H, W, function (y) { return dark(y * W, W, 1); }, Math.max(2, Math.round(H * 0.08)));
+    var cols = band(W, H, function (x) { return dark(x, H, W); }, Math.max(2, Math.round(W * 0.08)));
+    var sides = function (r) { return r.some(function (q) { return q[2] === 1; }) && r.some(function (q) { return q[2] === -1; }); };
+    if (!sides(rows) || !sides(cols)) return false;
+    rows.forEach(function (q) { for (var y = q[0]; y <= q[1]; y++) for (var x = 0; x < W; x++) lum[y * W + x] = 255; });
+    cols.forEach(function (q) { for (var x = q[0]; x <= q[1]; x++) for (var y = 0; y < H; y++) lum[y * W + x] = 255; });
+    return true;
+  }
   function autoOutlinePts() {
     if (!planImg || !planImg.naturalWidth) return null;
     var k = Math.min(1, 700 / Math.max(planImg.naturalWidth, planImg.naturalHeight)), W = Math.max(8, Math.round(planImg.naturalWidth * k)), H = Math.max(8, Math.round(planImg.naturalHeight * k)), pad = 8;
@@ -2226,6 +2260,7 @@
     try { d = cx.getImageData(0, 0, c.width, c.height).data; } catch (e) { return null; }
     var lum = new Uint8Array(c.width * c.height), i, j;
     for (i = 0, j = 0; j < lum.length; i += 4, j++) lum[j] = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000;
+    clearFrameLines(lum, c.width, c.height, pad);
     var poly = traceOutline(lum, c.width, c.height); if (!poly) return null;
     return poly.map(function (p) { return { x: clamp((p[0] - pad) / W, 0, 1), y: clamp((p[1] - pad) / H, 0, 1) }; });
   }
@@ -2319,7 +2354,22 @@
     updatePlanUi(); render();
   }
   function nextPlanStage() {
-    if (planCal.stage === 'trace') { if (planCal.tpts.length < 3) return; planCal.stage = 'ops'; planCal.cur = null; updatePlanUi(); render(); }
+    if (planCal.stage === 'trace') {
+      if (planCal.tpts.length < 3) return;
+      if (planCal.areaM2 && planImg) {
+        // scale the picture so that the confirmed outline encloses the floor area the user gave
+        var nw = planImg.naturalWidth, nh = planImg.naturalHeight;
+        var kcm = cmPerPxFromArea(planCal.areaM2, planCal.tpts.map(function (p) { return [p.x * nw, p.y * nh]; }));
+        if (kcm) {
+          var ext = planExtFor(kcm);
+          if (Math.min(ext.w, ext.d) >= 100) {
+            state.room.w = ext.w; state.room.d = ext.d; planGeo = null; syncRoomInputs();
+            toast('전용 ' + planCal.areaM2 + '㎡에 맞췄어요. 발코니까지 그린 윤곽이면 조금 작게 잡혀요');
+          }
+        }
+      }
+      planCal.stage = 'ops'; planCal.cur = null; updatePlanUi(); render();
+    }
     else if (planCal.stage === 'ops') finishTrace();
   }
   function finishTrace() {
@@ -2343,19 +2393,54 @@
     resetZoomQuiet(); commit(); syncRoomInputs(); persistPlan(); updatePlanUi(); render();
     toast('윤곽선 평면도를 만들었어요 (' + bx.w + '×' + bx.d + ' cm)');
   }
-  function applyPlanScale() {
-    var len = num($('pcCm').value, 10, 3000, 0);
-    if (!len || planCal.pts.length !== 2 || !planImg) { toast('실제 길이를 확인해 주세요'); return; }
-    var a = planCal.pts[0], b = planCal.pts[1];
-    var dpx = Math.hypot((b.x - a.x) * planImg.naturalWidth, (b.y - a.y) * planImg.naturalHeight);
-    var kcm = len / dpx, W = planImg.naturalWidth * kcm, D = planImg.naturalHeight * kcm, mx = Math.max(W, D), note = '';
+  function polyArea(P) {
+    var a = 0; for (var i = 0, j = P.length - 1; i < P.length; j = i++) a += (P[j][0] + P[i][0]) * (P[j][1] - P[i][1]);
+    return Math.abs(a) / 2;
+  }
+  // cm per picture pixel so that the outline encloses the given floor area (m2)
+  function cmPerPxFromArea(m2, polyPx) { var A = polyArea(polyPx); return A > 0 && m2 > 0 ? Math.sqrt(m2 * 10000 / A) : 0; }
+  // picture size (cm) for a cm-per-pixel value, capped at 3,000 cm
+  function planExtFor(kcm) {
+    var W = planImg.naturalWidth * kcm, D = planImg.naturalHeight * kcm, mx = Math.max(W, D);
+    if (mx > 3000) { W *= 3000 / mx; D *= 3000 / mx; }
+    return { w: Math.round(W), d: Math.round(D) };
+  }
+  function applyPlanArea() {
+    var m2 = parseFloat($('pcArea').value);
+    if (!(m2 >= 10 && m2 <= 300)) { toast('전용면적을 10~300㎡ 사이로 넣어 주세요'); return; }
+    var nw = planImg.naturalWidth, nh = planImg.naturalHeight;
+    // first guess from the automatic outline; a frame around the whole picture is not the home, so ignore that
+    var pts = autoOutlinePts(), kcm = 0;
+    if (pts) {
+      var x0 = 1, y0 = 1, x1 = 0, y1 = 0;
+      pts.forEach(function (p) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); });
+      if ((x1 - x0) * (y1 - y0) < 0.85) kcm = cmPerPxFromArea(m2, pts.map(function (p) { return [p.x * nw, p.y * nh]; }));
+    }
+    if (!kcm) kcm = Math.sqrt(m2 * 10000 * 2 / (nw * nh));
+    lastArea = m2;
+    if (!applyPlanScale(kcm)) return;
+    planCal.areaM2 = m2;
+    var msg = '윤곽선을 확인하고 "다음"을 누르면 전용 ' + m2 + '㎡에 맞춰 크기를 정해요';
+    setTimeout(function () { toast(msg); }, 150);
+  }
+  function applyPlanScale(kcmIn) {
+    var kcm = kcmIn;
+    if (!kcm) {
+      var len = num($('pcCm').value, 10, 3000, 0);
+      if (!len || planCal.pts.length !== 2 || !planImg) { toast('실제 길이를 확인해 주세요'); return false; }
+      var a = planCal.pts[0], b = planCal.pts[1];
+      var dpx = Math.hypot((b.x - a.x) * planImg.naturalWidth, (b.y - a.y) * planImg.naturalHeight);
+      kcm = len / dpx;
+    }
+    var W = planImg.naturalWidth * kcm, D = planImg.naturalHeight * kcm, mx = Math.max(W, D), note = '';
     if (mx > 3000) { var f = 3000 / mx; W *= f; D *= f; note = ' (3,000cm가 넘어서 줄였어요)'; }
-    if (Math.min(W, D) < 100) { toast('너무 작은 크기예요. 실제 길이를 다시 확인해 주세요'); return; }
+    if (Math.min(W, D) < 100) { toast('너무 작은 크기예요. 실제 길이를 다시 확인해 주세요'); return false; }
     state.room.w = Math.round(W); state.room.d = Math.round(D);
     planGeo = null; planVec = null; planShow = true;
     resetZoomQuiet(); commit(); syncRoomInputs(); persistPlan();
     toast('방 크기를 ' + state.room.w + '×' + state.room.d + ' cm로 맞췄어요' + note);
     startTrace();
+    return true;
   }
   function loadSavedPlan() {
     if (fromShare) return;
@@ -2530,10 +2615,11 @@
   $('apShow').addEventListener('change', function () { planShow = this.checked; persistPlan(); updatePlanUi(); render(); });
   $('apRecal').addEventListener('click', function () { startPlanCal(false); });
   $('apClear').addEventListener('click', function () { if (confirm('올린 평면도를 지울까요? 방 크기와 가구는 그대로 남아요.')) clearPlan(); });
-  $('pcApply').addEventListener('click', applyPlanScale);
+  $('pcApply').addEventListener('click', function () { applyPlanScale(); });
   $('pcNext').addEventListener('click', nextPlanStage);
   $('pcUndo').addEventListener('click', undoPlanPoint);
   $('pcAuto').addEventListener('click', function () { runAutoOutline(false); });
+  $('pcAreaGo').addEventListener('click', applyPlanArea);
   $('pcClear').addEventListener('click', function () { planCal.tpts = []; planCal.autoClosed = false; updatePlanUi(); render(); });
   $('pcDoor').addEventListener('click', function () { opType = 'd'; updatePlanUi(); render(); });
   $('pcWin').addEventListener('click', function () { opType = 'w'; updatePlanUi(); render(); });
